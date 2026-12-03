@@ -2,7 +2,7 @@ import json
 import logging
 
 from src.database import pool
-from src.domain import algorithm, decision
+from src.domain import algorithm, decision, joint
 from src.domain.contract import Parameters
 from src.models import audit, datasets, runs
 
@@ -15,18 +15,33 @@ def process_one():
         job = runs.claim(conn)
         if job is None:
             return False
-        dataset = datasets.retrieve(conn, job["dataset_id"])
+        dataset_ids = runs.inputs_of(conn, job["id"])
+        if not dataset_ids and job["dataset_id"] is not None:
+            dataset_ids = [job["dataset_id"]]
+        # Withdrawn batches drop out here; labels still recorded in a surviving
+        # entrance keep counting through that entrance's copy.
+        sources = []
+        for dataset_id in dataset_ids:
+            dataset = datasets.retrieve(conn, dataset_id)
+            if dataset is not None and dataset["withdrawn_at"] is None:
+                sources.append(dataset)
     report = None
     failure = None
     try:
+        if not sources:
+            raise ValueError("Every input batch for this run has been withdrawn.")
         parameters = Parameters.model_validate(job["parameters"])
-        result = algorithm.evaluate(dataset["rows"], parameters)
+        merged, merge_report = joint.merge(sources)
+        result = algorithm.evaluate(merged, parameters)
         records = result["records"]
         if not records or any(set(record) != set(records[0]) for record in records):
             raise ValueError("Calculation returned inconsistent output rows.")
+        inputs = [{"dataset_id": str(source["id"]), "sha256": source["checksum"]} for source in sources]
         report = {
-            "dataset_sha256": dataset["checksum"],
-            "observations": dataset["row_count"],
+            "inputs": inputs,
+            "dataset_sha256": inputs[0]["sha256"] if len(inputs) == 1 else joint.digest(merged),
+            "observations": len(merged),
+            "merge": merge_report,
             "metrics": result["metrics"],
             "diagnostics": result["diagnostics"],
             "handoff": decision.handoff(result),

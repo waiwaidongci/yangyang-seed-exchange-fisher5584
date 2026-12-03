@@ -19,6 +19,7 @@ class DatasetItem(BaseModel):
     checksum: str
     row_count: int
     created_at: datetime
+    withdrawn_at: datetime | None = None
 
 
 class DatasetDetail(DatasetItem):

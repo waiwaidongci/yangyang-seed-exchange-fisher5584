@@ -60,6 +60,9 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE, "handoff_route": "/api/runs/{run_id}/release/label-checklist",
+        "joint_run_inputs": "POST /api/runs accepts dataset_ids naming exactly two entrance batches",
+        "withdraw_route": "/api/exchange-packaging-checks/{dataset_id}/withdraw",
+        "sign_route": "/api/runs/{run_id}/release",
     }
 
 

@@ -11,3 +11,7 @@ def create(conn, run_id, actor_id, data):
         (run_id, actor_id, data.verdict.value, data.note),
     )
     return retrieve(conn, run_id)
+
+
+def delete(conn, run_id):
+    return conn.execute("DELETE FROM reviews WHERE run_id=%s RETURNING run_id", (run_id,)).fetchone()

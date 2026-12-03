@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.enums import Role, Verdict
 from src.security import current_user, require
-from src.services import exports, reviews
+from src.services import exports, releases, reviews
 
 
 class ReviewInput(BaseModel):
@@ -31,17 +31,22 @@ def submit_review(run_id: UUID, data: ReviewInput, user=Depends(require(Role.REV
     return reviews.decide(run_id, user["id"], data)
 
 
+@router.post("/release")
+def sign_release(run_id: UUID, user=Depends(require(Role.REVIEWER))):
+    return releases.sign(run_id, user["id"])
+
+
 @router.get("/release")
 def release(run_id: UUID, _user=Depends(current_user)):
-    return exports.publication(run_id)
+    return releases.read(run_id)
 
 
 @router.get("/release.csv", response_class=Response)
 def download(run_id: UUID, _user=Depends(current_user)):
-    release = exports.publication(run_id)
+    signed = releases.read(run_id)
     return Response(
-        exports.render_csv(release), media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{release["resource"]}-{run_id}.csv"'},
+        exports.render_csv(signed), media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{signed["resource"]}-{run_id}.csv"'},
     )
 
 

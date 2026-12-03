@@ -26,11 +26,12 @@ curl --fail http://127.0.0.1:18302/api/workflow
 
 1. 分析员在 08:30 从 `POST /api/auth/login` 获得令牌。
 2. 值班员通过 `GET /api/exchange-packaging-checks` 定位 `meidi-exchange-paper-labels-a17.json`。自有批次通过 `POST /api/exchange-packaging-checks` 以名称和 JSON 行导入。
-3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`。重复请求复用 `Idempotency-Key`。
+3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`；两个入口合算时改为提交 `dataset_ids`（恰好两个不同批次）。重复请求复用 `Idempotency-Key`，重试不会重复计样。
 4. 运行从 `queued` 进入 `running`，最终保存 `succeeded` 或 `failed`。使用 `GET /api/runs/{id}` 获取结果。该结果的 `handoff.review_ids` 列出待复核项。
 5. 审核员检查 Fisher 单变量判别评分 指标 `holdout_balanced_accuracy`。门槛为 ≥ 0.75，低质量输出只能拒绝。
 6. 审核员向 `PUT /api/runs/{id}/review` 写入 `approve` 或 `reject` 及说明。
-7. 下游从 `GET /api/runs/{id}/release` 取带输入 SHA-256 的发布清单，并从同前缀的 `release.csv` 获取观测级或特征级交付。
+7. 审核员再向 `POST /api/runs/{id}/release` 签发。只有过原门槛、已复核通过且输入批次未被撤批的运行才能签发；重复签发返回同一份快照。
+8. 下游从 `GET /api/runs/{id}/release` 取带输入 SHA-256 的发布清单，并从同前缀的 `release.csv` 获取观测级或特征级交付。已签的界线和样本数照原样回读，之后的撤批不改变快照。
 
 登录请求样例
 
@@ -48,6 +49,12 @@ curl --fail http://127.0.0.1:18302/api/auth/login \
 容量接受 0–500 的整数。容量为 0 时交接项为空，同时保留本批的需求摘要。下游可用返回的输入 SHA-256 定位源批次。
 
 数据只记录普通交换会的纸签、封口和纸袋物料历史验收动作。留出摊位不参与 Fisher 排名和阈值。每项 Fisher 分数为类别间加权平方和除以类别内平方和，类内方差为零且组均值不同单独标记为训练集完全分离，输出空分数。组中心的中点只提供纸签复测名义界线。领先字段的判别方向、名义界线和字段排序均由训练摊位确定，再检查完全留出的摊位平衡准确率和 AUC。
+
+## 双入口合算与撤批
+
+两个入口各自导入批次后，`POST /api/runs` 以 `dataset_ids` 提交联合运行。原始读数留在各自入口批次里，运行只在计算时合并：跨入口相同的纸签号若记录完全一致只算一份，字段有出入的纸签号暂缓计入，并列入运行结果的 `merge.deferred`。合并后的本次有效纸签按摊位隔开训练和留出，沿用 ≥ 0.75 的原门槛。结果中的 `inputs` 记录实际生效的入口批次及 SHA-256，`merge` 记录各入口行数、去重与暂缓数量。
+
+入口撤回报批用 `POST /api/exchange-packaging-checks/{id}/withdraw`。撤批与签发按确认先后定序：撤批先确认时，尚未签发的相关运行回到队列按剩余入口重算——别处仍有记录的纸签照算——旧界线即使已复核也不签发，其复核结论一并作废；签发先确认时，已签快照不受影响，界线和样本数照原样回读。撤批与签发都是幂等的，重试不重复计样。
 
 容量单位是一次工具准备时间块。两张需要同一把划线尺的测量卡可以共用一次工具准备，入选卡也不得多于本班可办理的容量。组合从通过摊位检验的候选字段里，以留出平衡准确率超出 0.5 的合计收益排序，并结算各工具准备块数。输出纸签复测动作、待人工复查字段和本班省略字段。
 

@@ -34,3 +34,10 @@ def ingest(data: DatasetInput, user=Depends(require(Role.ANALYST))):
 @router.get("/{dataset_id}", response_model=DatasetDetail)
 def inspect(dataset_id: UUID, _user=Depends(current_user)):
     return datasets.detail(dataset_id)
+
+
+@router.post("/{dataset_id}/withdraw", response_model=DatasetItem)
+def withdraw(dataset_id: UUID, user=Depends(require(Role.ANALYST))):
+    if not write_allowed(f"withdraw:{user['id']}", 12):
+        raise Problem(429, "withdraw_limited", "Withdrawal quota reached.")
+    return datasets.withdraw(dataset_id, user["id"])

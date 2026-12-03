@@ -1,31 +1,8 @@
 import csv
 import io
 
-from src.database import pool
 from src.domain import handoff
-from src.domain.contract import RESOURCE
-from src.enums import Verdict
-from src.errors import Problem
-from src.models import reviews, runs
-
-
-def publication(run_id):
-    with pool.connection() as conn:
-        run = runs.retrieve(conn, run_id)
-        if run is None:
-            raise Problem(404, "run_missing", "Run was not found.")
-        review = reviews.retrieve(conn, run_id)
-    if review is None or review["verdict"] != Verdict.APPROVE:
-        raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
-    return {
-        "release_id": run_id,
-        "resource": RESOURCE,
-        "dataset_id": run["dataset_id"],
-        "dataset_sha256": run["report"]["dataset_sha256"],
-        "handoff": run["report"]["handoff"],
-        "artifact": run["report"]["artifact"],
-        "review": review,
-    }
+from src.services import releases
 
 
 def render_csv(release):
@@ -44,7 +21,7 @@ def render_csv(release):
 
 
 def allocation(run_id, capacity):
-    released = publication(run_id)
+    released = releases.read(run_id)
     plan = handoff.plan(released["artifact"]["records"], capacity)
     return {
         **plan,
